@@ -49,13 +49,21 @@ void runPID(float kp, float ki, float kd, float target) {
   Serial.print(" Kd="); Serial.print(kd); Serial.print(" target="); Serial.println(target);
   Serial.println("t_ms,angle_deg,u");
 
+  float sgn = (target >= 0) ? 1 : -1;  // כדי שהמדדים יעבדו גם במטרה שלילית
+  float peak = 0, angle = 0;
+  long t10 = -1, t90 = -1;
+
   unsigned long t0 = millis(), next = t0;
   while (millis() - t0 < RUN_MS) {
     while (millis() < next) {}
     next += DT_MS;
 
-    float angle = readAngle();
+    angle = readAngle();
     float err = target - angle;
+    long tn = millis() - t0;
+    if (sgn * angle > peak) peak = sgn * angle;
+    if (t10 < 0 && sgn * angle >= 0.1 * sgn * target) t10 = tn;
+    if (t90 < 0 && sgn * angle >= 0.9 * sgn * target) t90 = tn;
     integral += err * dt;
     float deriv = (err - prevErr) / dt;
     prevErr = err;
@@ -70,6 +78,17 @@ void runPID(float kp, float ki, float kd, float target) {
     Serial.println((int)u);
   }
   drive(0);
+
+  // סיכום הריצה: בדיוק המדדים שנדרשים לדוח
+  float absT = sgn * target;
+  float overshoot = (peak > absT && absT > 0) ? (peak - absT) / absT * 100.0 : 0;
+  Serial.println("---- summary ----");
+  Serial.print("peak_deg=");      Serial.print(sgn * peak, 2);
+  Serial.print("  overshoot_%="); Serial.print(overshoot, 1);
+  Serial.print("  rise_ms=");
+  if (t10 >= 0 && t90 >= 0) Serial.print(t90 - t10); else Serial.print("none");
+  Serial.print("  final_deg=");   Serial.print(angle, 2);
+  Serial.print("  ess_deg=");     Serial.println(target - angle, 2);
   Serial.println("done");
 }
 
