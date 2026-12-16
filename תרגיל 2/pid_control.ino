@@ -49,6 +49,7 @@ void drive(int u) {                  // -255..255
 
 void setup() {
   Serial.begin(115200);
+  Serial.setTimeout(200);            // המתנה לסוף שורה (גם בלי תו סוף שורה)
   pinMode(ENA, OUTPUT); pinMode(IN1, OUTPUT); pinMode(IN2, OUTPUT);
   drive(0);
   pinMode(ENC_A, INPUT_PULLUP); pinMode(ENC_B, INPUT_PULLUP);
@@ -117,23 +118,38 @@ void runPID(float kp, float ki, float kd, float target) {
 void loop() {
   if (!Serial.available()) return;
 
-  char c = Serial.peek();
+  // קוראים שורה שלמה, כך שתו סוף שורה שמגיע באיחור לא יפעיל ריצה ריקה
+  String line = Serial.readStringUntil('\n');
+  line.replace(',', ' ');            // מאפשר גם הפרדה בפסיקים
+  line.trim();
+  if (line.length() == 0) return;
+
+  char c = line[0];
   if (c == 'z' || c == 'Z') {        // איפוס
-    while (Serial.available()) Serial.read();
     zeroAngle();
     return;
   }
   if (c == 'a' || c == 'A') {        // הדפסת הזווית הנוכחית
-    while (Serial.available()) Serial.read();
     Serial.print("angle_deg="); Serial.println(readAngle(), 2);
     return;
   }
 
-  float kp = Serial.parseFloat();
-  float ki = Serial.parseFloat();
-  float kd = Serial.parseFloat();
-  float target = Serial.parseFloat();
-  while (Serial.available()) Serial.read();
+  // פענוח ארבעה מספרים: Kp Ki Kd target
+  float v[4];
+  int n = 0;
+  const char* p = line.c_str();
+  char* end;
+  while (n < 4) {
+    double x = strtod(p, &end);
+    if (end == p) break;             // אין עוד מספר
+    v[n++] = x;
+    p = end;
+  }
+  if (n < 4) {
+    Serial.println("error: send 4 numbers: Kp Ki Kd target  (or z / a)");
+    return;
+  }
+  float kp = v[0], ki = v[1], kd = v[2], target = v[3];
 
   if (abs(target) > TARGET_MAX) {    // דרישת התרגיל: זווית יעד עד 15 מעלות
     Serial.println("error: target must be between -15 and 15 deg");
